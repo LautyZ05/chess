@@ -7,6 +7,8 @@ import dataaccess.sql.SQLGameDao;
 import dataaccess.sql.SQLUserDao;
 import io.javalin.*;
 import model.UserData;
+import server.websocket.ConnectionManager;
+import server.websocket.WebSocketHandler;
 import service.ClearService;
 import service.GameService;
 import service.ServiceException;
@@ -22,6 +24,7 @@ public class Server {
     private final UserService userService;
     private final ClearService clearService;
     private final GameService gameService;
+    private final WebSocketHandler webSocketHandler;
 
     public Server() {
         try{
@@ -35,6 +38,7 @@ public class Server {
         userService = new UserService(userDAO, authDAO);
         clearService = new ClearService(userDAO, authDAO, gameDAO);
         gameService = new GameService(authDAO, gameDAO);
+        webSocketHandler = new WebSocketHandler(authDAO, gameDAO, new ConnectionManager());
 
         javalin = Javalin.create(config -> config.staticFiles.add("web"));
 
@@ -51,6 +55,12 @@ public class Server {
         javalin.put("/game", this::joinGame);
 
         javalin.get("/game", this::listGames);
+
+        javalin.ws("/ws", ws ->{
+            ws.onConnect(webSocketHandler);
+            ws.onMessage(webSocketHandler);
+            ws.onClose(webSocketHandler);
+        });
 
         javalin.exception(ServiceException.class, this::serviceExceptionHandler);
 
