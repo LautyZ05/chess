@@ -3,23 +3,37 @@ package client;
 import model.AuthData;
 import model.GameData;
 import chess.*;
+import remote.ServerMessageObserver;
+import remote.websocket.WebSocketFacade;
+import websocket.messages.ErrorMessage;
+import websocket.messages.LoadGameMessage;
+import websocket.messages.NotificationMessage;
+import websocket.messages.ServerMessage;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
 import static ui.EscapeSequences.*;
 
-public class ChessClient {
+public class ChessClient implements ServerMessageObserver{
     private enum State{
         LOGGED_OUT,
-        LOGGED_IN
+        LOGGED_IN,
+        IN_GAME
     }
     private State state = State.LOGGED_OUT;
     private final ServerFacade server;
     private String authToken;
     private List<GameData> games = new ArrayList<>();
+    private final String serverUrl;
+    private WebSocketFacade ws;
+    private int currentGameID;
+    private ChessGame currentGame;
+    private boolean whitePerspective = true;
 
     public ChessClient(String url) throws ResponseException{
+        serverUrl = url;
         server = new ServerFacade(url);
     }
 
@@ -267,5 +281,18 @@ public class ChessClient {
                     help - to bring out commands
                     """;
         }
+    }
+
+    @Override
+    public void notify(ServerMessage message){
+        switch (message.getServerMessageType()){
+            case LOAD_GAME -> {
+                currentGame = ((LoadGameMessage) message).getGame();
+                System.out.println("\n" + BoardBuilder.printBoard(currentGame.getBoard(), whitePerspective));
+            }
+            case NOTIFICATION -> System.out.println("\n" + ((NotificationMessage) message).getMessage());
+            case ERROR -> System.out.println("\n" + ((ErrorMessage) message).getErrorMessage());
+        }
+        System.out.print("[" + state + "] >>> ");
     }
 }
