@@ -51,6 +51,9 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
             }
             switch (command.getCommandType()){
                 case CONNECT -> connect(session, auth, game);
+                case MAKE_MOVE -> makeMove(session, auth, game, new Gson().fromJson(ctx.message(), MakeMoveCommand.class));
+                case LEAVE -> leave(session, auth, game);
+                case RESIGN -> resign(session, auth, game);
             }
         }
         catch (Exception e){
@@ -113,7 +116,7 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
 
         if (chessGame.isInCheckmate(opponent)){
             chessGame.setGameOver(true);
-            status = playerName(game, opponent) + "is in checkmate";
+            status = playerName(game, opponent) + " is in checkmate";
         }
         else if (chessGame.isInStalemate(opponent)){
             chessGame.setGameOver(true);
@@ -180,7 +183,7 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
     }
 
     private String describePosition(ChessPosition position){
-        return "" + (char) + ('a' + position.getColumn()-1) + position.getRow();
+        return "" + (char) ('a' + position.getColumn()-1) + position.getRow();
     }
 
     private ChessGame.TeamColor colorOf(String username, GameData game){
