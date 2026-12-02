@@ -31,6 +31,10 @@ public class ConnectionManager {
         }
     }
 
+    public void broadcastToAll(int gameId, ServerMessage message){
+        broadcastToOthers(gameId, null, message);
+    }
+
     public void broadcastToOthers(int gameID, Session exclude, ServerMessage message){
         for (Map.Entry<Session, participant> entry : participants.entrySet()){
             Session session = entry.getKey();

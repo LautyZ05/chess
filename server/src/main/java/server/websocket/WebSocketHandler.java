@@ -1,10 +1,11 @@
 package server.websocket;
 
-import chess.ChessGame;
+import chess.*;
 import com.google.gson.Gson;
 import dataaccess.*;
 import io.javalin.websocket.*;
 import model.*;
+import websocket.commands.MakeMoveCommand;
 import websocket.commands.UserGameCommand;
 import org.eclipse.jetty.websocket.api.Session;
 import websocket.messages.ErrorMessage;
@@ -69,6 +70,117 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
         ChessGame.TeamColor color = colorOf(auth.username(), game);
         String text = color == null ? auth.username() + " is observing the game" : auth.username() + " joined the game as " + color.toString().toLowerCase();
         connections.broadcastToOthers(game.gameID(), session, new NotificationMessage(text));
+    }
+
+    private void makeMove(Session session, AuthData auth, GameData game, MakeMoveCommand command) throws DataAccessException{
+        ChessMove move = command.getMove();
+        ChessGame chessGame = game.game();
+        ChessGame.TeamColor color = colorOf(auth.username(), game);
+
+        if (move == null){
+            sendError(session, "Error: invalid move");
+            return;
+        }
+        if (color == null){
+            sendError(session, "Error: can't make moves");
+            return;
+        }
+        if (chessGame.isGameOver()){
+            sendError(session, "Error: the game is over");
+            return;
+        }
+        if (chessGame.getTeamTurn() != color){
+            sendError(session, "Error: it's not your turn");
+            return;
+        }
+
+        ChessPiece piece = chessGame.getBoard().getPiece(move.getStartPosition());
+        if (piece == null || piece.getTeamColor() != color){
+            sendError(session, "Error: not your piece");
+            return;
+        }
+
+        try{
+            chessGame.makeMove(move);
+        }
+        catch (InvalidMoveException e){
+            sendError(session, "Error: illegal move");
+            return;
+        }
+
+        ChessGame.TeamColor opponent = color == ChessGame.TeamColor.WHITE ? ChessGame.TeamColor.BLACK : ChessGame.TeamColor.WHITE;
+        String status = null;
+
+        if (chessGame.isInCheckmate(opponent)){
+            chessGame.setGameOver(true);
+            status = playerName(game, opponent) + "is in checkmate";
+        }
+        else if (chessGame.isInStalemate(opponent)){
+            chessGame.setGameOver(true);
+            status = "The game is in stalemate";
+        }
+        else if (chessGame.isInCheck(opponent)){
+            status = playerName(game, opponent) + " is in check";
+        }
+
+        saveGame(game , game.whiteUsername(), game.blackUsername(), chessGame);
+
+        connections.broadcastToAll(game.gameID(), new LoadGameMessage(chessGame));
+        connections.broadcastToOthers(game.gameID(), session, new NotificationMessage(auth.username() + " moved " + describeMove(move)));
+
+        if (status != null){
+            connections.broadcastToAll(game.gameID(), new NotificationMessage(status));
+        }
+    }
+
+    private void leave(Session session, AuthData auth, GameData game) throws DataAccessException{
+        String white = game.whiteUsername();
+        String black = game.blackUsername();
+
+        if (auth.username().equals(white)){
+            white = null;
+        }
+        if (auth.username().equals(black)){
+            black = null;
+        }
+        if (white != game.whiteUsername() || black != game.blackUsername()){
+            saveGame(game, white, black, game.game());
+        }
+        connections.remove(session);
+        connections.broadcastToAll(game.gameID(), new NotificationMessage(auth.username() + " left the game"));
+    }
+
+    private void resign(Session session, AuthData auth, GameData game) throws DataAccessException{
+        if (colorOf(auth.username(), game) == null){
+            sendError(session, "Error: observer can't resign");
+            return;
+        }
+        ChessGame chessGame = game.game();
+        if (chessGame.isGameOver()){
+            sendError(session, "Error: the game is already over");
+            return;
+        }
+
+        chessGame.setGameOver(true);
+        saveGame(game, game.whiteUsername(), game.blackUsername(), chessGame);
+        connections.broadcastToAll(game.gameID(), new NotificationMessage(auth.username() + " resigned"));
+    }
+
+    private void saveGame(GameData game, String white, String black, ChessGame chessGame) throws DataAccessException{
+        gameDAO.updateGame(new GameData(game.gameID(), white, black, game.gameName(), chessGame));
+    }
+
+    private String playerName(GameData game, ChessGame.TeamColor color){
+        String name = color == ChessGame.TeamColor.WHITE ? game.whiteUsername() : game.blackUsername();
+        return name != null ?  name : color.toString().toLowerCase();
+    }
+
+    private String describeMove(ChessMove move){
+        return describePosition(move.getStartPosition()) + " to " + describePosition(move.getEndPosition());
+    }
+
+    private String describePosition(ChessPosition position){
+        return "" + (char) + ('a' + position.getColumn()-1) + position.getRow();
     }
 
     private ChessGame.TeamColor colorOf(String username, GameData game){
