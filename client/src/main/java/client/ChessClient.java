@@ -22,14 +22,14 @@ public class ChessClient implements ServerMessageObserver{
         LOGGED_IN,
         IN_GAME
     }
-    private State state = State.LOGGED_OUT;
+    private volatile State state = State.LOGGED_OUT;
     private final ServerFacade server;
     private String authToken;
     private List<GameData> games = new ArrayList<>();
     private final String serverUrl;
     private WebSocketFacade ws;
-    private int currentGameID;
-    private ChessGame currentGame;
+    private Integer currentGameID;
+    private volatile ChessGame currentGame;
     private boolean whitePerspective = true;
 
     public ChessClient(String url) throws ResponseException{
@@ -63,8 +63,11 @@ public class ChessClient implements ServerMessageObserver{
             if (state == State.LOGGED_OUT){
                 return evaluateLoggedOut(command, params);
             }
-            else {
+            else if (state == State.LOGGED_IN){
                 return evaluateLoggedIn(command, params);
+            }
+            else {
+                return evaluateInGame(command);
             }
         }
         catch (Exception e){
@@ -111,6 +114,21 @@ public class ChessClient implements ServerMessageObserver{
         }
         else if (command.equals("quit")){
             return "quit";
+        }
+        else{
+            return "not valid command\n";
+        }
+    }
+
+    private String evaluateInGame(String command){
+        if (command.equals("help")){
+            return help();
+        }
+        else if (command.equals("redraw")){
+            return redraw();
+        }
+        else if (command.equals("leave")){
+            return leave();
         }
         else{
             return "not valid command\n";
@@ -213,6 +231,21 @@ public class ChessClient implements ServerMessageObserver{
         }
     }
 
+    private void startGame(GameData game, boolean white) throws ResponseException{
+        whitePerspective = white;
+        currentGameID = game.gameID();
+        state = State.IN_GAME;
+        try{
+            ws = new WebSocketFacade(serverUrl, this);
+            ws.connect(authToken, game.gameID());
+        }
+        catch (ResponseException e){
+            state = State.LOGGED_IN;
+            currentGameID = null;
+            throw e;
+        }
+    }
+
     private String join(String... params) throws ResponseException{
         if (params.length != 2){
             return "Please enter the following: <ID> <WHITE|BLACK>\n";
@@ -227,8 +260,8 @@ public class ChessClient implements ServerMessageObserver{
         }
         try{
             server.joinGame(authToken, color, game.gameID());
-            return "Joined '" + game.gameName() + "' as '" + color + "'.\n" +
-                    BoardBuilder.printBoard(new ChessGame().getBoard(), color.equals("WHITE"));
+            startGame(game, color.equals("WHITE"));
+            return "Joined '" + game.gameName() + "' as '" + color + "'.\n";
         }
         catch (ResponseException e){
             if (e.status() == 403){
@@ -246,7 +279,14 @@ public class ChessClient implements ServerMessageObserver{
         if (game == null){
             return "That game ID doesn't exist. Use 'list' to see games.\n";
         }
-        return "Observing '" + game.gameName() + "'.\n" + BoardBuilder.printBoard(new ChessGame().getBoard(), true);
+
+        try{
+            startGame(game, true);
+            return "Observing '" + game.gameName() + "'.\n";
+        }
+        catch (ResponseException e){
+            return "Unable to connect to the game. Please try again.\n";
+        }
     }
 
     private String logout() throws ResponseException{
@@ -261,6 +301,28 @@ public class ChessClient implements ServerMessageObserver{
         }
     }
 
+    private String redraw(){
+        if (currentGame == null){
+            return "The board isn't loaded yet.\n";
+        }
+        return BoardBuilder.printBoard(currentGame.getBoard(), whitePerspective);
+    }
+
+    private String leave(){
+        try{
+            ws.leave(authToken, currentGameID);
+        }
+        catch (ResponseException e){
+
+        }
+        ws.close();
+        ws = null;
+        currentGameID = null;
+        currentGame = null;
+        state = State.LOGGED_IN;
+        return "You left the game.\n";
+    }
+
     private String help(){
         if (state == State.LOGGED_OUT){
             return """
@@ -270,7 +332,7 @@ public class ChessClient implements ServerMessageObserver{
                     help - to bring out commands
                     """;
         }
-        else{
+        else if (state == State.LOGGED_IN){
             return """
                     create <NAME> - create a game
                     list - list available games
@@ -278,6 +340,13 @@ public class ChessClient implements ServerMessageObserver{
                     observe <ID> - watch a chess match
                     logout - logout of account
                     quit - stop playing chess
+                    help - to bring out commands
+                    """;
+        }
+        else{
+            return """
+                    redraw - show the board again
+                    leave - leave the game
                     help - to bring out commands
                     """;
         }

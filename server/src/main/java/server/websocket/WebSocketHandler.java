@@ -69,7 +69,6 @@ public class WebSocketHandler implements WsConnectHandler, WsMessageHandler, WsC
         ChessGame.TeamColor color = colorOf(auth.username(), game);
         String text = color == null ? auth.username() + " is observing the game" : auth.username() + " joined the game as " + color.toString().toLowerCase();
         connections.broadcastToOthers(game.gameID(), session, new NotificationMessage(text));
-
     }
 
     private ChessGame.TeamColor colorOf(String username, GameData game){
