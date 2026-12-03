@@ -368,7 +368,8 @@ public class ChessClient implements ServerMessageObserver{
         if (piece == null || piece.getPieceType() != ChessPiece.PieceType.PAWN){
             return false;
         }
-        return (piece.getTeamColor() == ChessGame.TeamColor.WHITE && end.getRow() == 8) || (piece.getTeamColor() == ChessGame.TeamColor.BLACK && end.getRow() == 1);
+        return (piece.getTeamColor() == ChessGame.TeamColor.WHITE && end.getRow() == 8) ||
+                (piece.getTeamColor() == ChessGame.TeamColor.BLACK && end.getRow() == 1);
     }
 
     private String move(String... params) throws ResponseException{

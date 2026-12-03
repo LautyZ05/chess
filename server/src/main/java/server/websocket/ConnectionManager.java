@@ -9,19 +9,19 @@ import org.eclipse.jetty.websocket.api.Session;
 import websocket.messages.ServerMessage;
 
 public class ConnectionManager {
-    public record participant(int gameID, String username) {}
+    public record Participant(int gameID, String username) {}
 
-    private final Map<Session, participant> participants = new ConcurrentHashMap<>();
+    private final Map<Session, Participant> participants = new ConcurrentHashMap<>();
 
     public void add(int gameID, Session session, String username){
-        participants.put(session, new participant(gameID, username));
+        participants.put(session, new Participant(gameID, username));
     }
 
-    public participant remove(Session session){
+    public Participant remove(Session session){
         return participants.remove(session);
     }
 
-    public participant get(Session session){
+    public Participant get(Session session){
         return participants.get(session);
     }
 
@@ -36,7 +36,7 @@ public class ConnectionManager {
     }
 
     public void broadcastToOthers(int gameID, Session exclude, ServerMessage message){
-        for (Map.Entry<Session, participant> entry : participants.entrySet()){
+        for (Map.Entry<Session, Participant> entry : participants.entrySet()){
             Session session = entry.getKey();
             if (entry.getValue().gameID() != gameID || session.equals(exclude)){
                 continue;
