@@ -1,11 +1,18 @@
 package client;
 
 import chess.*;
+
+import java.util.Collection;
+import java.util.Set;
+
 import static ui.EscapeSequences.*;
 
 public class BoardBuilder {
-
     public static String printBoard(ChessBoard board, boolean whitePerspective){
+        return printBoard(board, whitePerspective, null, Set.of());
+    }
+
+    public static String printBoard(ChessBoard board, boolean whitePerspective, ChessPosition selected, Collection<ChessPosition> targets){
         StringBuilder boardData = new StringBuilder();
         boardData.append(letterRow(whitePerspective));
         int row;
@@ -27,7 +34,7 @@ public class BoardBuilder {
                     col = 8 - j;
                 }
                 ChessPiece piece = board.getPiece(new ChessPosition(row, col));
-                boardData.append(chessPattern(row, col)).append(getChessPiece(piece)).append(RESET_BG_COLOR + RESET_TEXT_COLOR);
+                boardData.append(chessPattern(row, col, selected, targets)).append(getChessPiece(piece)).append(RESET_BG_COLOR + RESET_TEXT_COLOR);
             }
             boardData.append(SET_BG_COLOR_LIGHT_GREY + SET_TEXT_COLOR_WHITE).append(" ").append(row)
                     .append(" ").append(RESET_BG_COLOR + RESET_TEXT_COLOR).append("\n");
@@ -36,7 +43,19 @@ public class BoardBuilder {
         return boardData.toString();
     }
 
-    private static String chessPattern(int row, int col){
+    private static String chessPattern(int row, int col, ChessPosition selected, Collection<ChessPosition> targets){
+        ChessPosition here = new ChessPosition(row, col);
+        if (here.equals(selected)){
+            return SET_BG_COLOR_YELLOW;
+        }
+        if (targets.contains(here)){
+            if ((row + col) % 2 == 1){
+                return SET_BG_COLOR_GREEN;
+            }
+            else{
+                return SET_BG_COLOR_DARK_GREEN;
+            }
+        }
         if ((row + col) % 2 == 1){
             return SET_BG_COLOR_WHITE;
         }

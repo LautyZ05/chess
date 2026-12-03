@@ -10,10 +10,8 @@ import websocket.messages.LoadGameMessage;
 import websocket.messages.NotificationMessage;
 import websocket.messages.ServerMessage;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Scanner;
+import java.util.*;
+
 import static ui.EscapeSequences.*;
 
 public class ChessClient implements ServerMessageObserver{
@@ -32,6 +30,7 @@ public class ChessClient implements ServerMessageObserver{
     private volatile ChessGame currentGame;
     private boolean whitePerspective = true;
     private boolean observing = false;
+    private final Scanner scanner = new Scanner(System.in);
 
     public ChessClient(String url) throws ResponseException{
         serverUrl = url;
@@ -133,6 +132,16 @@ public class ChessClient implements ServerMessageObserver{
         }
         else if (command.equals("move")){
             return move(params);
+        }
+        else if (command.equals("highlight")){
+            return highlight(params);
+        }
+        else if (command.equals("quit")){
+            leave();
+            return "quit";
+        }
+        else if (command.equals("resign")){
+            return resign();
         }
         else{
             return "not valid command\n";
@@ -384,9 +393,53 @@ public class ChessClient implements ServerMessageObserver{
             }
         }
         if (promotion == null && isPromotionMove(start, end)){
-            return "That pawn is promoting. Add the piece: move " + " " + params[0] + " " + params[1] + " <Q|R|B|N>\n";
+            return "That pawn is promoting. Add the piece: move " + params[0] + " " + params[1] + " <Q|R|B|N>\n";
         }
         ws.makeMove(authToken, currentGameID, new ChessMove(start, end, promotion));
+        return "";
+    }
+
+    private String highlight(String... params){
+        if (params.length != 1){
+            return "Please enter the following: <SQUARE>\n";
+        }
+
+        ChessPosition position = parseSquare(params[0]);
+        if (position == null){
+            return "Squares must be a letter a-h and a number 1-8.\n";
+        }
+
+        ChessGame game = currentGame;
+        if (game == null){
+            return "The board isn't loaded yet.\n";
+        }
+        if (game.getBoard().getPiece(position) == null){
+            return "There is no piece on that square.\n";
+        }
+
+        Set<ChessPosition> targets = new HashSet<>();
+        for (ChessMove move : game.validMoves(position)){
+            targets.add(move.getEndPosition());
+        }
+        return BoardBuilder.printBoard(game.getBoard(), whitePerspective, position, targets);
+    }
+
+    private String resign(){
+        if (observing){
+            return "Observers can resign. Use the 'leave' command to stop watching";
+        }
+
+        System.out.print("Are you sure you want to resign? (yes/no) ");
+        String answer = scanner.nextLine().trim().toLowerCase();
+        if (!answer.equals("yes") && !answer.equals("y")){
+            return "Resign cancelled.\n";
+        }
+        try{
+            ws.resign(authToken, currentGameID);
+        }
+        catch (ResponseException e){
+            return "Unable to reach the game server. Please Try again.\n";
+        }
         return "";
     }
 
@@ -395,7 +448,7 @@ public class ChessClient implements ServerMessageObserver{
             return """
                     register <USERNAME> <PASSWORD> <EMAIL> - to create an account
                     login <USERNAME> <PASSWORD> - to login to an account
-                    quit - exit
+                    quit - exit chess program
                     help - to bring out commands
                     """;
         }
@@ -406,14 +459,18 @@ public class ChessClient implements ServerMessageObserver{
                     join <ID> <WHITE|BLACK> - join a game
                     observe <ID> - watch a chess match
                     logout - logout of account
-                    quit - stop playing chess
+                    quit - exit chess program
                     help - to bring out commands
                     """;
         }
         else{
             return """
                     redraw - show the board again
+                    move <FROM> <TO> <PROMOTION> (if allowed) - make a chess move
+                    highlight <SQUARE> - highlight all possible moves
+                    resign - forfeit the game
                     leave - leave the game
+                    quit - exit chess program
                     help - to bring out commands
                     """;
         }
