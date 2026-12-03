@@ -31,6 +31,7 @@ public class ChessClient implements ServerMessageObserver{
     private Integer currentGameID;
     private volatile ChessGame currentGame;
     private boolean whitePerspective = true;
+    private boolean observing = false;
 
     public ChessClient(String url) throws ResponseException{
         serverUrl = url;
@@ -67,7 +68,7 @@ public class ChessClient implements ServerMessageObserver{
                 return evaluateLoggedIn(command, params);
             }
             else {
-                return evaluateInGame(command);
+                return evaluateInGame(command, params);
             }
         }
         catch (Exception e){
@@ -120,7 +121,7 @@ public class ChessClient implements ServerMessageObserver{
         }
     }
 
-    private String evaluateInGame(String command){
+    private String evaluateInGame(String command, String [] params) throws ResponseException{
         if (command.equals("help")){
             return help();
         }
@@ -129,6 +130,9 @@ public class ChessClient implements ServerMessageObserver{
         }
         else if (command.equals("leave")){
             return leave();
+        }
+        else if (command.equals("move")){
+            return move(params);
         }
         else{
             return "not valid command\n";
@@ -231,9 +235,10 @@ public class ChessClient implements ServerMessageObserver{
         }
     }
 
-    private void startGame(GameData game, boolean white) throws ResponseException{
+    private void startGame(GameData game, boolean white, boolean observer) throws ResponseException{
         whitePerspective = white;
         currentGameID = game.gameID();
+        observing = observer;
         state = State.IN_GAME;
         try{
             ws = new WebSocketFacade(serverUrl, this);
@@ -260,7 +265,7 @@ public class ChessClient implements ServerMessageObserver{
         }
         try{
             server.joinGame(authToken, color, game.gameID());
-            startGame(game, color.equals("WHITE"));
+            startGame(game, color.equals("WHITE"), false);
             return "Joined '" + game.gameName() + "' as '" + color + "'.\n";
         }
         catch (ResponseException e){
@@ -281,7 +286,7 @@ public class ChessClient implements ServerMessageObserver{
         }
 
         try{
-            startGame(game, true);
+            startGame(game, true, true);
             return "Observing '" + game.gameName() + "'.\n";
         }
         catch (ResponseException e){
@@ -321,6 +326,68 @@ public class ChessClient implements ServerMessageObserver{
         currentGame = null;
         state = State.LOGGED_IN;
         return "You left the game.\n";
+    }
+
+    private ChessPosition parseSquare(String text){
+        if (text.length() != 2){
+            return null;
+        }
+        char file = Character.toLowerCase(text.charAt(0));
+        char rank = text.charAt(1);
+        if (file < 'a' || file > 'h' || rank < '1' || rank > '8'){
+            return null;
+        }
+        return new ChessPosition(rank - '0', file - 'a' + 1);
+    }
+
+    private ChessPiece.PieceType parsePromotion(String text){
+        return switch (text.toLowerCase()){
+            case "q", "queen" -> ChessPiece.PieceType.QUEEN;
+            case "r", "rook" -> ChessPiece.PieceType.ROOK;
+            case "b", "bishop" -> ChessPiece.PieceType.BISHOP;
+            case "n", "knight" -> ChessPiece.PieceType.KNIGHT;
+            default -> null;
+        };
+    }
+
+    private boolean isPromotionMove(ChessPosition start, ChessPosition end){
+        if (currentGame == null){
+            return false;
+        }
+
+        ChessPiece piece = currentGame.getBoard().getPiece(start);
+        if (piece == null || piece.getPieceType() != ChessPiece.PieceType.PAWN){
+            return false;
+        }
+        return (piece.getTeamColor() == ChessGame.TeamColor.WHITE && end.getRow() == 8) || (piece.getTeamColor() == ChessGame.TeamColor.BLACK && end.getRow() == 1);
+    }
+
+    private String move(String... params) throws ResponseException{
+        if (observing){
+            return "Observers can't make moves.\n";
+        }
+        if (params.length < 2 || params.length > 3){
+            return "Please enter the following: <FROM> <TO>";
+        }
+
+        ChessPosition start = parseSquare(params[0]);
+        ChessPosition end = parseSquare(params[1]);
+        if (start == null || end == null){
+            return "Squares must be a letter a-h and a number 1-8\n";
+        }
+
+        ChessPiece.PieceType promotion = null;
+        if (params.length == 3){
+            promotion = parsePromotion(params[2]);
+            if (promotion == null){
+                return "Promotion must be Q, R, B, or N\n";
+            }
+        }
+        if (promotion == null && isPromotionMove(start, end)){
+            return "That pawn is promoting. Add the piece: move " + " " + params[0] + " " + params[1] + " <Q|R|B|N>\n";
+        }
+        ws.makeMove(authToken, currentGameID, new ChessMove(start, end, promotion));
+        return "";
     }
 
     private String help(){
